@@ -263,6 +263,9 @@ if (isMain) setInterval(() => {
 const HEADPHONE_VOICE_WAIT_MS = 15 * 1000;   // ヘッドフォン確認の番号の音声を待つ時間
 const VOICE_WAIT_MAX_MS = +process.env.KARUTA_VOICE_WAIT_MS || 60 * 1000;   // 盤面整理が終わっても音声が揃わないとき、最大これだけ待ってから始める
 
+const READ_PREP_WAIT_MS  = +process.env.KARUTA_READ_PREP_MS || 8 * 1000;    // 読む札の音声が無いとき、できあがりを待つ時間
+const READ_PREP_RETRY_MS = +process.env.KARUTA_READ_RETRY_MS || 5 * 1000;   // 読める札が1枚も無いとき、やり直すまでの時間
+
 const MEMO_SECONDS    = +process.env.KARUTA_MEMO_SECONDS || 60;   // 環境変数はテスト用   // 盤面整理タイム（暗記ではなく、取りやすい配置に並べ替える時間）
 // 敗者復活戦（大会モードの敗者復活戦・旧敗者復活モード）の盤面整理は30秒。それ以外は MEMO_SECONDS。
 const REVIVAL_MEMO_SECONDS = 30;
@@ -435,6 +438,9 @@ let decoyTimer        = null;
 let decoyTimeoutTimer = null;
 let readTimeoutTimer  = null;
 let announceAdvanceTimer   = null;   // ホストの announce_finished を待つ保険タイマー
+let readPrep       = null;   // 読む札の音声を準備している間の目印（この間の read_next は無視する）
+let readRetryTimer = null;   // 読める札が無いときのやり直しタイマー
+let readStalled    = false;  // 読める札が無くて待っている間（通知と記録を、やり直しのたびに繰り返さない）
 let pendingAnnounceAdvance = null;   // announce_finished（または保険タイマー）で実行する処理
 
 // このサーバーの動かし方：launcher.js（起動.bat）／systemd（Linuxのサービス）／単独（node server.js）
@@ -1114,13 +1120,121 @@ function armDecoyTimeout() {
   }, wait);
 }
 
+// ── 読む前の音声の確認（無音のまま進めないため）──────────────
+// 読み上げの音声がサーバーに無ければ、作ってから読む。作れないときは、音声がそろっている別の札を読む。
+// 読める札が1枚も無いときだけ、画面で知らせて待ち、自動でやり直す。
+const readItems = yomi => [VD.seg(VD.FIXED.warn), VD.seg(VD.FIXED.intro), VD.seg(yomi)];
+const canRead = card => readItems(card.yomi).every(it => voiceEngine.has(it.voice, it.text));
+// 答え合わせの音声は読み終わるまでに要るので、依頼だけして待たない
+function requestAnswerVoice(card) {
+  [VD.seg(VD.FIXED.timeup), ...VD.answerSegments(card.yomi, card.tori)].forEach(it => voiceEngine.request(it.voice, it.text, 'now'));
+}
+// 読み上げの音声を依頼して、できあがるか時間切れになるまで待つ
+async function waitReadVoice(card) {
+  const done = Promise.all(readItems(card.yomi).map(it => voiceEngine.request(it.voice, it.text, 'now')));
+  requestAnswerVoice(card);
+  let timer;
+  await Promise.race([done, new Promise(resolve => { timer = setTimeout(resolve, READ_PREP_WAIT_MS); })]);
+  clearTimeout(timer);
+}
+// 読むはずの札の代わりに、音声がそろっている札を選ぶ。まず後で読む予定の札と順番を入れ替え、
+// 無ければ盤面の「この試合で読まない札」と差し替える（読む枚数は変わらない）。どちらも無ければ null
+function swapToReadableCard(card) {
+  const at = gs.readQueue.indexOf(card.id);
+  const later = gs.readQueue.find(id => id !== card.id && gs.remaining.has(id) && canRead(KMAP[id]));
+  if (later !== undefined) {
+    gs.readQueue[gs.readQueue.indexOf(later)] = card.id;
+    gs.readQueue[at] = later;
+    return KMAP[later];
+  }
+  const unused = shuffle([...gs.remaining].filter(id => !gs.readQueue.includes(id) && canRead(KMAP[id])))[0];
+  if (unused === undefined) return null;
+  gs.readQueue[at] = unused;
+  return KMAP[unused];
+}
+// いま次の札を読み上げてよいか（読めないときに緊急停止の要求があれば、ここで停止する）
+function mayReadNow() {
+  if (gs.phase !== 'waiting' || !gs.currentCard) return false;
+  if (gs.ready.active) return false;   // 全員の仮想カーソルの準備待ち（ready_release で再開される）
+  // 緊急停止：次の札を読み上げようとするこの段階（直前の音声が全部終わった後）で中断する
+  if (pauseState.active) return false;
+  if (pauseState.requested) { activatePause(); return false; }
+  return true;
+}
+function startRead(item, isDecoy) {
+  readStalled = false;
+  requestAnswerVoice(item);
+  beginReadGimmick();
+  if (isDecoy) startDecoyRead(item);
+  else startRealRead();
+}
+// 次の読み上げ。本物の札かダミーかをここで決める
+function readNext() {
+  if (readPrep || !mayReadNow()) return;
+  // 本物の札の音声が無いときはダミーを選ばない（待っている間に、ダミーだけが何度も読まれないように）
+  const decoy = canRead(gs.currentCard) && Math.random() < getDecoyChance() ? pickDecoy() : null;
+  const first = decoy || gs.currentCard;
+  if (canRead(first)) { startRead(first, !!decoy); return; }
+  prepareRead(first, !!decoy);
+}
+async function prepareRead(first, isDecoy) {
+  const prep = {};
+  readPrep = prep;
+  const card = gs.currentCard;
+  // 待っている間に試合が終わった・次の試合になった場合は、何もしない
+  const stale = () => readPrep !== prep || destroyed || gs.phase !== 'waiting' || gs.currentCard !== card;
+  const quit = () => { if (readPrep === prep) readPrep = null; };
+  if (!readStalled) {
+    logEvent('read_voice_missing', { id: first.id, decoy: isDecoy });
+    io.emit('voice_preparing', { waiting: false });
+  }
+  await waitReadVoice(first);
+  if (stale()) return quit();
+  let item = first;
+  let decoy = isDecoy;
+  if (decoy && !canRead(item)) {
+    // 音声のある別のダミー。無ければ本物の札を読む
+    const other = shuffle((gs.decoyPool || []).filter(canRead))[0];
+    if (other) item = other;
+    else {
+      decoy = false;
+      item = card;
+      if (!canRead(item)) await waitReadVoice(item);
+      if (stale()) return quit();
+    }
+  }
+  if (!decoy && !canRead(item)) {
+    const alt = swapToReadableCard(card);
+    if (alt) {
+      logEvent('read_voice_swapped', { from: card.id, to: alt.id });
+      gs.currentCard = alt;
+      item = alt;
+    } else {
+      if (!readStalled) {
+        readStalled = true;
+        logEvent('read_voice_unavailable', { cardId: card.id });
+        io.emit('voice_preparing', { waiting: true });
+      }
+      readRetryTimer = setTimeout(() => {
+        readRetryTimer = null;
+        const old = stale();
+        quit();
+        if (!old) readNext();
+      }, READ_PREP_RETRY_MS);
+      return;
+    }
+  }
+  quit();
+  if (!mayReadNow()) return;
+  startRead(item, decoy);
+}
+
 // 盤面のどの札にも対応しないダミーの読みを再生する。
 // ホスト端末から再生完了の通知（decoy_finished）を受け取ってから、本物の札と同じ
 // TOTAL_READ_CYCLE_MS のルールに従って残り時間だけ待つ。
-function startDecoyRead() {
+function startDecoyRead(decoy) {
   gs.lockedPlayers.clear();   // 次の読み上げが始まったので、お手付きのロックを解除
   gs.phase = 'decoy';
-  const decoy = pickDecoy();
   const playAt = hiResNow() + 400;
   gs.readStartAt = playAt + INTRO_START_EST_MS;
   logEvent('read_start', { kind: 'decoy', decoyId: decoy.id, tori: decoy.tori, remaining: gs.remaining.size,
@@ -1747,6 +1861,9 @@ function clearAllTimers() {
   if (readTimeoutTimer)  { clearTimeout(readTimeoutTimer);  readTimeoutTimer  = null; }
   if (announceAdvanceTimer) { clearTimeout(announceAdvanceTimer); announceAdvanceTimer = null; }
   pendingAnnounceAdvance = null;
+  if (readRetryTimer) { clearTimeout(readRetryTimer); readRetryTimer = null; }
+  readPrep = null;
+  readStalled = false;
   gs.openGrabWindowCardIds.clear();
   if (gs.ready.timer) { clearTimeout(gs.ready.timer); gs.ready.timer = null; }
   gs.ready.active = false;
@@ -2186,18 +2303,8 @@ function connect(socket, { player = null } = {}) {
 
   // ── Read next card（ホストのみ）──────────────────────────
   socket.on('read_next', () => {
-    if (gs.phase !== 'waiting' || socket.id !== gs.hostId || !gs.currentCard) return;
-    if (gs.ready.active) return;   // 全員の仮想カーソルの準備待ち（ready_release で再開される）
-    // 緊急停止：次の札を読み上げようとするこの段階（直前の音声が全部終わった後）で中断する
-    if (pauseState.active) return;
-    if (pauseState.requested) { activatePause(); return; }
-    const chance = getDecoyChance();
-    beginReadGimmick();
-    if (Math.random() < chance) {
-      startDecoyRead();
-    } else {
-      startRealRead();
-    }
+    if (socket.id !== gs.hostId) return;
+    readNext();
   });
 
   // ── Decoy finished（ホスト端末からのダミー読み再生完了通知）─

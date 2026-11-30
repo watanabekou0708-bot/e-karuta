@@ -214,14 +214,28 @@ function playVoiceItems(items, playAt, gen, onDone, onItemStart) {
   // その部分が無音になる（1枚目の読み上げが鳴らない原因）。足りない分を取得（サーバーに無ければ
   // 生成を依頼）してから鳴らす。揃っていれば従来どおり予約時刻ぴったりに鳴らす。
   if (!Voice.hasAll(items)) {
-    Voice.preload(items, { ensure: true }).then(r => {
+    loadVoiceWithRetry(items, gen).then(() => {
       if (gen !== audioGeneration) return;
-      if (r && r.failed) console.warn('[voice] 一部の音声が取得できませんでした', r);
+      if (!Voice.hasAll(items)) {
+        // 取り直してもそろわないときは、黙って無音にせず画面で知らせる（試合は止めずに進める）
+        console.warn('[voice] 一部の音声が取得できませんでした');
+        $('readingText').textContent = '⚠ この端末で音声を取得できませんでした（通信を確認してください）';
+      }
       startVoiceItems(items, playAt, gen, onDone, onItemStart);
     });
     return true;
   }
   return startVoiceItems(items, playAt, gen, onDone, onItemStart);
+}
+// 音声の取得に失敗したら、少し間をあけて取り直す（最大 VOICE_LOAD_TRIES 回。時間がかかりすぎるときは打ち切る）
+const VOICE_LOAD_TRIES = 3, VOICE_RETRY_GAP_MS = 1000, VOICE_RETRY_LIMIT_MS = 6000;
+async function loadVoiceWithRetry(items, gen) {
+  const startedAt = Date.now();
+  for (let tries = 1; tries <= VOICE_LOAD_TRIES; tries++) {
+    try { await Voice.preload(items, { ensure: true }); } catch (e) { /* 次の回で取り直す */ }
+    if (Voice.hasAll(items) || gen !== audioGeneration || Date.now() - startedAt > VOICE_RETRY_LIMIT_MS) return;
+    await new Promise(resolve => setTimeout(resolve, VOICE_RETRY_GAP_MS));
+  }
 }
 function startVoiceItems(items, playAt, gen, onDone, onItemStart) {
   stopVoice();
@@ -3107,6 +3121,11 @@ socket.on('decoy_read', ({ id, yomi, playAt, gimmick }) => {
       if (myIsHost) socket.emit('decoy_finished');
     });
   }, 'read', 25000);
+});
+
+// 次に読む札の音声をサーバーが準備している（waiting=true は、読める札が無くて自動でやり直しているとき）
+socket.on('voice_preparing', ({ waiting }) => {
+  $('readingText').textContent = waiting ? '⚠ 音声を作れないため待っています（自動でやり直します）' : '🔊 音声を準備中…';
 });
 
 // 制限時間（10秒）超過。「そこまで」と案内した後、上の句・下の句で正解を発表する。
