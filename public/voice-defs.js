@@ -135,7 +135,13 @@
     [djSeg(stageLabel), matchNumSegment(roundNumber), djSeg('終了です。')];
 
   // ── 札を取ったときのDJ（サーバーで組み立てる）。名前の部品は「名前＋さん」1つだけ。すべてずんだもん ──
-  const nameSeg = name => djSeg(`${name}さん`);
+  // 「は」を含む名前は、続きがあると助詞とみなされて「わ」と読まれることがある（例：はまだ たろう → ワマダ）。
+  // ひらがなをカタカナにして渡すと、名前として「は」と読まれる（画面の表示は変えない）。
+  // 「は」の字だけを置き換えると区切りや抑揚が崩れるので、名前のひらがなを全部置き換える。
+  // 「は」を含まない名前は変えない（「へいじ」のような名前は、カタカナにすると「えいじ」と読まれるため）。
+  const toKatakana = text => text.replace(/[ぁ-ゖ]/g, c => String.fromCharCode(c.charCodeAt(0) + 0x60));
+  const spokenName = name => String(name).includes('は') ? toKatakana(String(name)) : String(name);
+  const nameSeg = name => djSeg(`${spokenName(name)}さん`);
   const DJ_TAKE = [
     name => [nameSeg(name), djSeg('が札をとりました！')],
     (name, score) => [nameSeg(name), djSeg('ナイスキャッチ！'), djSeg('現在'), ...pointsSegments(score), djSeg('です。')],
