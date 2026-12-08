@@ -9,6 +9,7 @@
 - `tools/pptx_to_pdf.ps1`：PowerPoint で PPTX を PDF に書き出す。
 - `mockups/`：実装前の画面案（`survey-mockup.html` はプレイ後アンケートの案）。
 - `mockups/rules-guide-mockup.html`：先生の質問に答えるための、ルール・仕様まとめのデザイン案。
+- `手順書/Webかるた_ルール・仕様まとめ.html` / `.pdf`：先生向けの説明資料（図で流れを追う形）。直すときは HTML を編集し、Edge などで PDF に書き出し直す。
 - `public/tts-check.html`：読み上げ確認ページ（ゲームの音声で上の句・下の句を再生し、誤読リストを作る）。
 - `survey.js` / `public/survey.html`・`survey.css`・`survey-page.js`：アンケート（サーバー側のCSV保存 / 専用ページ）。
 - `手順書/Webかるた_アンケート.url`：共有ドライブに置くアンケートのショートカット。
