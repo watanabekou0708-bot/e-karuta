@@ -8,6 +8,8 @@
 - `public/status.html`（`status.js` / `status.css`）：勝敗一覧（列ごとの並び替え・絞り込み）。
 - `tools/pptx_to_pdf.ps1`：PowerPoint で PPTX を PDF に書き出す。
 - `mockups/`：実装前の画面案（`survey-mockup.html` はプレイ後アンケートの案）。
+- `mockups/rules-guide-mockup.html`：先生の質問に答えるための、ルール・仕様まとめのデザイン案。
+- `public/tts-check.html`：読み上げ確認ページ（ゲームの音声で上の句・下の句を再生し、誤読リストを作る）。
 - `survey.js` / `public/survey.html`・`survey.css`・`survey-page.js`：アンケート（サーバー側のCSV保存 / 専用ページ）。
 - `手順書/Webかるた_アンケート.url`：共有ドライブに置くアンケートのショートカット。
 - `public/entry-code.js`：大会モードの入場番号（3けた）の入力画面。番号の表示とON/OFFは大会設定画面。

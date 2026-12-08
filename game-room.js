@@ -18,42 +18,43 @@ const { io, isMain, settings, hiResNow, logEvent, timing, voiceEngine, PORT, LOG
 let destroyed = false;   // 部屋を片付けた後は、残った非同期処理で進行しないようにする
 
 // ── Karuta data（IT用語一覧.xlsm Sheet1 の全790語。public/karuta-data.js に一本化）
-// lv: A〜D=出題レベル / 空=レベル未設定（出題せず、ダミー読みの素材にだけ使う）
+// lv: A〜D=出題レベル / 空=レベル未設定（収録のみ。出題にもダミー読みにも使わない）
 const KMAP   = Object.fromEntries(KARUTA.map(k => [k.id, k]));
 
 // ── レベル（A〜D）とダミー読み ──────────────────────────────
 // A=一般常識 / B=標準 / C=中程度 / D=高度（IT用語一覧.xlsm の区分）。
-// レベルの付いていない札(lv='')は出題せず、「ダミー読み」の素材にだけ使う。
-// 出題札と絶対に重ならないので、ダミー読みの答えが盤面に存在してしまうことがない。
+// ダミー読みは、出題する範囲の札のうち、その試合の盤面に無いものを読む（decoyCandidates）。
 const LEVELS    = ['A', 'B', 'C', 'D'];
 const LEVEL_IDS = { A: [], B: [], C: [], D: [] };
-const UNLEVELED = [];
-KARUTA.forEach(k => { if (LEVEL_IDS[k.lv]) LEVEL_IDS[k.lv].push(k.id); else UNLEVELED.push(k); });
+KARUTA.forEach(k => { if (LEVEL_IDS[k.lv]) LEVEL_IDS[k.lv].push(k.id); });
 const levelIndexOfCard = id => { const k = KMAP[id]; return k ? LEVELS.indexOf(k.lv) : -1; };
 
 // 【一時的な限定】盤面に出す札を、YCCカルタ大会/IT用語一覧.pdf の175語だけにする（大会モード・練習モード共通）。
-// 全範囲に戻すときは false にしてサーバーを再起動する。ダミー読みは限定しない。
+// 全範囲に戻すときは false にしてサーバーを再起動する。ダミー読みも同じ範囲から選ぶ。
 const YCC_TERMS_LIMITED = true;
 const YCC_IDS = new Set(require('./ycc-terms.js'));
 const PLAY_LEVEL_IDS = Object.fromEntries(LEVELS.map(lv =>
   [lv, YCC_TERMS_LIMITED ? LEVEL_IDS[lv].filter(id => YCC_IDS.has(id)) : LEVEL_IDS[lv]]));
 
+// ダミー読みの素材：出題する範囲（＝配布する用語リスト）の札のうち、この試合の盤面に無いもの。
+// 盤面の札は、取られた後や読まれずに残る分も含めて除くので、ダミーの答えが盤面と重なることはない。
+function decoyCandidates() {
+  const onBoard = new Set(gs.cardOrder);
+  return LEVELS.flatMap(lv => PLAY_LEVEL_IDS[lv])
+    .filter(id => !onBoard.has(id))
+    .map(id => ({ id: 'decoy' + id, yomi: KMAP[id].yomi, tori: KMAP[id].tori }));
+}
+
 // 直近に使ったダミーは続けて選ばない（最後の1枚の連発で同じ読みが続かないように）
 let recentDecoyIds = [];
 function pickDecoy() {
-  // 試合ごとに用意した候補（その試合の準備時に音声を作っておく）から選ぶ。無ければ未設定札全体から選ぶ。
-  if (gs.decoyPool && gs.decoyPool.length) {
-    const cand = gs.decoyPool.filter(d => !recentDecoyIds.includes(d.id));
-    const d = (cand.length ? cand : gs.decoyPool)[Math.floor(Math.random() * (cand.length || gs.decoyPool.length))];
-    recentDecoyIds.push(d.id);
-    if (recentDecoyIds.length > Math.max(3, gs.decoyPool.length - 2)) recentDecoyIds.shift();
-    return d;
-  }
-  const pool = UNLEVELED.filter(k => !recentDecoyIds.includes(k.id));
-  const k = pool[Math.floor(Math.random() * pool.length)] || UNLEVELED[0];
-  recentDecoyIds.push(k.id);
-  if (recentDecoyIds.length > 12) recentDecoyIds.shift();
-  return { id: 'decoy' + k.id, yomi: k.yomi, tori: k.tori };
+  // 試合ごとに用意した候補（その試合の準備時に音声を作っておく）から選ぶ。
+  const pool = gs.decoyPool && gs.decoyPool.length ? gs.decoyPool : decoyCandidates();
+  const cand = pool.filter(d => !recentDecoyIds.includes(d.id));
+  const d = (cand.length ? cand : pool)[Math.floor(Math.random() * (cand.length || pool.length))];
+  recentDecoyIds.push(d.id);
+  if (recentDecoyIds.length > Math.max(3, pool.length - 2)) recentDecoyIds.shift();
+  return d;
 }
 
 // 試合に使う札IDの集まりから、その試合のレベル（一番高いレベルの添字 0〜3）を求める
@@ -1695,8 +1696,7 @@ function voiceSummary() {
 function prepareMatchVoice() {
   const token = ++voiceToken;
   // ダミー読みの候補を先に決めて、音声も作っておく
-  const pool = [...UNLEVELED].sort(() => Math.random() - 0.5).slice(0, 12);
-  gs.decoyPool = pool.map(k => ({ id: 'decoy' + k.id, yomi: k.yomi, tori: k.tori }));
+  gs.decoyPool = shuffle(decoyCandidates()).slice(0, 12);
   const items = [];
   // 上の句は2通りの声で要る：最初の読み上げ(めたん)と、そこまでの後の答え合わせの再読み上げ(青山龍星)。
   // 下の句(答え)は答え合わせでしか読まないので青山龍星だけでよい。

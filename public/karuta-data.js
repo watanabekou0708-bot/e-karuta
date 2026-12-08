@@ -1,6 +1,6 @@
 // Webかるた 札データ（YCCカルタ大会/IT用語一覧.xlsm の Sheet1 から生成）。
 // サーバー(server.js)とブラウザ(game.js)の両方がこの1ファイルを読む。
-// lv: 'A'〜'D' = 出題レベル / '' = レベル未設定（収録のみ・ダミー読みにだけ使う）
+// lv: 'A'〜'D' = 出題レベル / '' = レベル未設定（収録のみ・ゲームでは読まない）
 (function (root, data) {
   if (typeof module !== 'undefined' && module.exports) module.exports = data;
   else root.KARUTA_DATA = data;

@@ -174,8 +174,8 @@ app.get('/api/access/logs/:file', (req, res) => {
   res.download(path.join(LOG_DIR, req.params.file), err => { if (err && !res.headersSent) res.status(404).json({ error: 'not found' }); });
 });
 
-// 読み上げ確認ページ（/tts-check.html）用：全札のデータと難易度帯を返す
-app.get('/api/karuta', (req, res) => res.json({ karuta: KARUTA, levels: rooms.main.LEVEL_IDS }));
+// 読み上げ確認ページ（/tts-check.html）用：全札のデータ・難易度帯・出題する175語のIDを返す
+app.get('/api/karuta', (req, res) => res.json({ karuta: KARUTA, levels: rooms.main.LEVEL_IDS, ycc: require('./ycc-terms.js') }));
 
 app.use(express.json({ limit: '60kb' }));
 // アンケートの回答を受け取る（専用ページ /survey.html から。内容はCSVにだけ残す）

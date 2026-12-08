@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Webかるた ルール・仕様まとめ案</title>
+<meta name="claude:search" content="Webかるた（用語かるた）の判定・点数・進行の説明資料のデザイン案。Q&A型、早見表型、図解型の3案を切り替えて、項目番号で要る・要らないを選ぶためのモックアップ。">
+<style>
+  /* 配色：紙の白地、藍を主色、朱は注意だけ。3案とも同じ文章（ITEMS）を並べ方だけ変えて表示する */
+  :root { --paper:#f6f7f9; --card:#fff; --ink:#1b2130; --sub:#5a6478; --line:#d9dee8; --ai:#1f4e8c; --ai-soft:#e8eff9; --shu:#b8401f; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { color-scheme:dark; --paper:#12151d; --card:#1b202b; --ink:#e8ebf2; --sub:#a3adc2; --line:#2f3749; --ai:#8ab4f0; --ai-soft:#222e45; --shu:#ff9b7a; } }
+  :root[data-theme="dark"] { color-scheme:dark; --paper:#12151d; --card:#1b202b; --ink:#e8ebf2; --sub:#a3adc2; --line:#2f3749; --ai:#8ab4f0; --ai-soft:#222e45; --shu:#ff9b7a; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink); font:15px/1.75 "BIZ UDPGothic","Yu Gothic UI","Hiragino Sans",sans-serif; font-variant-numeric:tabular-nums; }
+  .wrap { max-width:1000px; margin:0 auto; padding:20px 16px 60px; }
+  h1 { font-size:1.45rem; margin:0; text-wrap:balance; }
+  .lead { color:var(--sub); margin:4px 0 14px; }
+  .tabs { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:6px; }
+  .tabs button { font:inherit; padding:8px 14px; border:1px solid var(--line); border-radius:6px; background:var(--card); color:var(--ink); cursor:pointer; }
+  .tabs button[aria-selected="true"] { background:var(--ai); border-color:var(--ai); color:var(--paper); font-weight:700; }
+  .note { font-size:.85rem; color:var(--sub); margin:0 0 18px; }
+  .no { display:inline-block; min-width:2.1em; padding:0 4px; border:1px solid var(--ai); border-radius:4px; color:var(--ai); font-size:.75rem; text-align:center; margin-right:8px; vertical-align:2px; }
+  h2 { font-size:1.1rem; margin:26px 0 10px; padding-bottom:4px; border-bottom:2px solid var(--ai); }
+  p { margin:6px 0; } ul { margin:6px 0; padding-left:1.3em; }
+  .scroll { overflow-x:auto; }
+  table { border-collapse:collapse; margin:8px 0; font-size:.9rem; }
+  th,td { border:1px solid var(--line); padding:3px 10px; text-align:left; }
+  th { background:var(--ai-soft); }
+
+  /* 案A：質問と答え */
+  .qa { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px 16px; margin-bottom:10px; }
+  .qa h3 { margin:0; font-size:1rem; }
+  .qa .short { font-weight:700; color:var(--ai); font-size:1.05rem; margin:8px 0 2px; }
+
+  /* 案B：早見表（印刷して手元に置く） */
+  .sheet { background:var(--card); border:1px solid var(--line); padding:18px; }
+  .cols { columns:2 380px; column-gap:24px; font-size:.82rem; line-height:1.55; }
+  .cols h2 { font-size:.95rem; margin:0 0 6px; break-after:avoid; }
+  .row { break-inside:avoid; border-bottom:1px solid var(--line); padding:5px 0; margin-bottom:2px; }
+  .row b { display:block; }
+  .cols table { font-size:.8rem; }
+
+  /* 案C：1枚の札の流れを図でたどる */
+  .flow { list-style:none; padding:0; margin:0; }
+  .flow li { display:grid; grid-template-columns:96px 1fr; gap:14px; }
+  .flow .when { text-align:right; font-weight:700; color:var(--ai); padding-top:10px; font-size:.9rem; }
+  .flow .body { border-left:3px solid var(--ai); padding:8px 0 14px 16px; }
+  .meter { display:flex; margin:10px 0 4px; font-size:.78rem; text-align:center; line-height:1.4; overflow:hidden; border-radius:5px; }
+  .meter span { display:flex; align-items:center; justify-content:center; min-width:0; padding:5px 3px; }
+  .meter span:nth-child(1) { background:var(--ai); color:var(--paper); }
+  .meter span:nth-child(2) { background:var(--ai-soft); }
+  .meter span:nth-child(3) { background:var(--line); }
+  .vs { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr)); gap:10px; margin:10px 0; }
+  .vs div { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px; }
+  .vs .win { border:2px solid var(--shu); }
+  .vs strong { font-size:1.5rem; display:block; }
+  .tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr)); gap:10px; }
+  .tile { min-width:0; background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px 14px; font-size:.9rem; }
+  .tile h3 { margin:0 0 4px; font-size:.95rem; }
+
+  @media (max-width:520px) { .flow li { grid-template-columns:1fr; } .flow .when { text-align:left; } }
+  @media print { .tabs,.note,.lead { display:none; } body { background:#fff; } .sheet { border:0; padding:0; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Webかるた ルール・仕様まとめ</h1>
+  <p class="lead">先生から質問されたときに説明するための資料の、デザイン案です。</p>
+  <div class="tabs" role="tablist">
+    <button role="tab" data-view="a">案A　質問と答え</button>
+    <button role="tab" data-view="b">案B　早見表</button>
+    <button role="tab" data-view="c">案C　図で流れを追う</button>
+  </div>
+  <p class="note">3案とも中身は同じで、項目の番号も共通です。「案Aで、20と23はいらない」のように番号で教えてください。</p>
+  <div id="view"></div>
+</div>
+
+<script>
+'use strict';
+const GROUPS = { judge:'札を取る判定', score:'点数', game:'試合の進み方', fair:'公平さ・トラブル' };
+
+const table = (head, rows) => `<div class="scroll"><table><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</table></div>`;
+
+// no: 項目番号 / q: 先生の質問 / t: 項目名 / s: ひとことの答え / d: くわしい説明
+const ITEMS = [
+ { no:1, g:'judge', t:'取れるようになる時', q:'札はいつから取れますか？', s:'「読み上げます」の声が始まってからです。',
+   d:'<p>その前の「マウスを定位置に戻します」の間はクリックしても何も起きず、減点もありません。「読み上げます」で全員のカーソルが定位置（下中央の円）に戻ります。</p>' },
+ { no:2, g:'judge', t:'誰が札を取るか', q:'一番早くクリックした人が取るのですか？', s:'早いだけでは決まりません。0.5秒以内の中で、札の中心に一番近い人が取ります。',
+   d:'<p>最初の正しいクリックがサーバーに届いてから0.5秒の間を受け付け、精度の点が一番高い人が取ります。精度が同じなら早い人です。</p><p>例：Aさんは2.0秒で中心から8mm、Bさんは2.4秒で中心から2mm。取るのはBさんです。</p>' },
+ { no:3, g:'judge', t:'取れなかった人の点', q:'札を取れなかった人は0点ですか？', s:'「そこまで」までに正しい札をクリックすれば、全員に点が入ります。',
+   d:'<p>速さ・精度・距離の点は、それぞれの人のクリックで計算します。札の枚数や実況の対象になるのは、取った1人だけです。</p>' },
+ { no:4, g:'judge', t:'結果が出る時', q:'取ったかどうかはいつ分かりますか？', s:'「読み上げます」から15秒後の「そこまで」で分かります。',
+   d:'<p>文の長さが違っても同じ15秒です。早く取られた札でも、途中では結果を出しません。誰も正しく取れなかった札は、答えを読んで場から外します。</p>' },
+ { no:5, g:'judge', t:'クリックの回数', q:'何回もクリックできますか？', s:'1回の読みにつき1回だけです。',
+   d:'<p>手当たり次第にクリックして取ることを防ぐためです。</p>' },
+ { no:6, g:'score', t:'点数の内訳', q:'点数はどう決まりますか？', s:'1枚で最大500点。条件を満たすとボーナス500点が加わります。',
+   d:table(['項目','最大','内容'], [['速さ','200点','早いほど高い'],['精度','200点','札の中心に近いほど高い'],['距離','100点','定位置から遠い札ほど高い'],['ボーナス','500点','速さと精度がどちらも150点以上']]) },
+ { no:7, g:'score', t:'速さの点', q:'速さはどこから測りますか？', s:'「読み上げます」の声の始まりから測ります。',
+   d:table(['クリックまで','2.5秒以内','4秒','6秒','8.5秒以降'], [['速さの点','200','150','約83','0']]) },
+ { no:8, g:'score', t:'精度の点', q:'精度はどのくらいの差が出ますか？', s:'中心から少し外れるだけで、点は大きく下がります。',
+   d:table(['中心からのずれ','0mm','約3.8mm','10mm','約42mm（角）'], [['精度の点','200','150','約88','0']]) + '<p>mmは、画面の札の横幅を実物の取り札の73mmとして換算した値です。</p>' },
+ { no:9, g:'score', t:'距離の点', q:'距離の点とは何ですか？', s:'定位置から遠い札を取るほど高くなります（最大100点）。',
+   d:'<p>札の中心までの距離で決まります。実際の盤面では、多くの札が30点前後、一番遠い札で約80点です。札を取る人の決定には使いません。</p>' },
+ { no:10, g:'score', t:'ボーナス', q:'ボーナスはどんなときに付きますか？', s:'約4秒以内に、中心から約3.8mm以内をクリックしたときです。',
+   d:'<p>札を取れなかった人でも、条件を満たせば500点が付きます。距離の条件はありません。</p>' },
+ { no:11, g:'score', t:'反則と減点', q:'お手付きやフライングはありますか？', s:'どちらも50点の減点で、次の札まで取れなくなります。',
+   d:'<ul><li>お手付き：読まれた札と違う札、またはダミー読み中にクリックする。表示は「そこまで」で出ます。</li><li>フライング：「読み上げます」の後、上の句が始まる前に定位置の円から出る。</li></ul>' },
+ { no:12, g:'game', t:'盤面と枚数', q:'1試合は何枚ですか？', s:'盤面は10枚で、そのうち6〜9枚を読みます。',
+   d:'<p>1〜4枚は読まれずに残ります。最後の1枚まで当て推量ができないようにするためです。</p>' },
+ { no:13, g:'game', t:'ダミー読み', q:'盤面にない札も読まれますか？', s:'読まれます。用語リストの中で、その試合の盤面にない言葉です。',
+   d:'<p>本物の札を読む番のたびに抽選します（試合の最初は12%、終盤は17%）。「そこまで」まで、本物の読みと区別できないようにしています。</p>' },
+ { no:14, g:'game', t:'盤面整理', q:'札の並べ替えはできますか？', s:'試合の前の60秒間、下半分の札を自分の画面で動かせます。',
+   d:'<p>敗者復活戦は30秒です。並べ方は人によって違ってよく、他の人の画面は変わりません。近くに置くと取りやすい代わりに、距離の点は下がります。</p>' },
+ { no:15, g:'game', t:'出題範囲と難しさ', q:'どの用語が出ますか？', s:'配布する用語リストの175語です。回戦が進むと難しくなります。',
+   d:table(['本戦','1回戦','2回戦','3回戦','4回戦','5回戦'], [['10枚の難易度','A10','A3・B7','B3・C7','C3・D7','C2・D8']]) + '<p>Aがやさしく、Dが難しい区分です。</p>' },
+ { no:16, g:'game', t:'勝ち上がり', q:'どうやって優勝が決まりますか？', s:'本戦は上位半分が勝ち残り、5回戦の順位が最終順位です。',
+   d:'<ul><li>点数は試合ごとに0から数えます。</li><li>本戦で敗れた人は敗者復活戦に出られます。敗者復活戦は2回までで、上位半分が本戦に戻ります。</li><li>実施する時は進行役が決めます。試合数と通過の割合は大会設定で変えられます。</li></ul>' },
+ { no:17, g:'game', t:'同点', q:'同点の場合はどうなりますか？', s:'順位はランダムに分けます。',
+   d:'<p>試合中は同点の人の並びを10秒ごとに入れ替え、試合が終わった時の並びで通過を決めます。</p>' },
+ { no:18, g:'game', t:'仕掛け', q:'途中で特別な演出はありますか？', s:'大会モードだけ、1試合に1〜3回あります。',
+   d:'<ul><li>回転：札が順番に1回転します。得点の計算は変わりません。</li><li>下半分2倍：その時点で下位半分の人は、速さ・精度・距離の点が2倍になります（ボーナスは変わりません）。</li></ul>' },
+ { no:19, g:'fair', t:'PCやマウスの差', q:'PCやマウスの違いで有利・不利はありませんか？', s:'点の計算は画面の大きさに左右されません。操作のしやすさの差は残ります。',
+   d:'<p>位置は共通の大きさの盤面に換算して計算します。画面の見やすさやマウスの性能・感度の違いまでは、そろえられません。</p>' },
+ { no:20, g:'fair', t:'通信の遅れ', q:'通信が遅いPCは不利ですか？', s:'速さの点は、クリックした瞬間の時刻で計算します。',
+   d:'<p>各PCはサーバーと時計を合わせ、読み上げの音声も同じ時刻に流します。ただし札の取り合いに入れるのは0.5秒の受付中に届いたクリックだけなので、通信が大きく遅れると影響します。</p>' },
+ { no:21, g:'fair', t:'マウス操作の仕組み', q:'カーソルが勝手に戻るのはなぜですか？', s:'実際のかるたのように、全員を同じ定位置から始めるためです。',
+   d:'<p>試合中は画面上の専用カーソルを使います。Escキーで解除でき、画面の案内をクリックすると戻れます。</p>' },
+ { no:22, g:'fair', t:'参加の確認', q:'関係のない人は参加できませんか？', s:'大会モードは3けたの入場番号が必要です。',
+   d:'<p>番号は教卓PCにだけ表示します。続けてヘッドフォン確認（読み上げた番号の入力）をします。入場番号と確認は大会設定で切れます。</p>' },
+ { no:23, g:'fair', t:'トラブル時', q:'途中で画面を閉じたら、どうなりますか？', s:'同じブラウザで開き直すと、元の参加者に戻れます。',
+   d:'<p>進行役は緊急停止ができます。次の読みの前で止まり、再開すると30秒後に続きから始まります。</p>' },
+];
+
+const no = i => `<span class="no">${i.no}</span>`;
+const byNo = n => ITEMS.find(i => i.no === n);
+const grouped = fn => Object.entries(GROUPS).map(([g, name]) => fn(ITEMS.filter(i => i.g === g), name, g)).join('');
+
+// 案A：分類ごとに質問を並べ、ひとことの答え→くわしい説明の順に読む
+function viewA() {
+  return grouped((list, name) => `<h2>${name}</h2>` + list.map(i =>
+    `<section class="qa"><h3>${no(i)}${i.q}</h3><p class="short">${i.s}</p>${i.d}</section>`).join(''));
+}
+
+// 案B：2段組みで詰めて、印刷して手元に置く
+function viewB() {
+  return `<div class="sheet"><div class="cols">` + grouped((list, name) => `<h2>${name}</h2>` + list.map(i =>
+    `<div class="row"><b>${no(i)}${i.t}</b>${i.s}${i.d}</div>`).join('')) + `</div></div>`;
+}
+
+// 案C：1枚の札の流れと取り合いの例を図にして、残りは小さな箱で並べる
+function viewC() {
+  const step = (when, n) => { const i = byNo(n); return `<li><div class="when">${when}</div><div class="body">${no(i)}<b>${i.t}</b><p>${i.s}</p></div></li>`; };
+  const used = [1, 2, 3, 4, 6];
+  return `<h2>1枚の札の流れ</h2>
+  <div class="meter" aria-label="読み上げますから15秒後がそこまで"><span style="flex:2.5">速さ満点 2.5秒</span><span style="flex:6">速さの点が減る 〜8.5秒</span><span style="flex:6.5">精度と距離の点 〜15秒</span></div>
+  <ul class="flow">${step('読み上げます', 1)}${step('最初の正解から0.5秒', 2)}${step('15秒まで', 3)}${step('そこまで', 4)}</ul>
+  <h2>${no(byNo(2))}取り合いの例</h2>
+  <div class="vs">
+    <div>Aさん　2.0秒・中心から8mm<strong>346点</strong>速さ200＋精度106＋距離40</div>
+    <div class="win">Bさん　2.4秒・中心から2mm　<b style="color:var(--shu)">札を取る</b><strong>913点</strong>速さ200＋精度173＋距離40＋ボーナス500</div>
+  </div>
+  <h2>${no(byNo(6))}点数の内訳</h2>${byNo(6).d}` +
+  grouped((list, name) => { const rest = list.filter(i => !used.includes(i.no)); return rest.length ? `<h2>${name}</h2><div class="tiles">` +
+    rest.map(i => `<div class="tile"><h3>${no(i)}${i.t}</h3><p>${i.s}</p>${i.d}</div>`).join('') + `</div>` : ''; });
+}
+
+const VIEWS = { a: viewA, b: viewB, c: viewC };
+function show(key) {
+  const k = VIEWS[key] ? key : 'a';
+  document.getElementById('view').innerHTML = VIEWS[k]();
+  document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.view === k)));
+}
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { location.hash = 'plan-' + b.dataset.view; show(b.dataset.view); });
+window.addEventListener('hashchange', () => show(location.hash.replace('#plan-', '')));
+show(location.hash.replace('#plan-', ''));
+</script>
+</body>
+</html>
