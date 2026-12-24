@@ -680,11 +680,11 @@ function pickDjTakeLine(name, score) {
   return f(name, score);
 }
 
-// 進行役（大会モードのホスト）を除いた参加者をスコア降順で並べる（表示用ランキングと同じ並び）。
+// 今の試合の参加者をスコア降順で並べる（表示用ランキングと同じ並び。大会モードの進行役は含まない）。
 // 練習モードのホストは通常プレイヤーとして参加するためランキングに含める。
 function rankedNonHost() {
   return Object.entries(gs.players)
-    .filter(([id]) => !(id === gs.hostId && gs.event.active))
+    .filter(([id, p]) => (p.isBot || p.joined) && canParticipate(id))   // 今の試合で札を取れる人だけ（敗退者・観戦者の前の試合の点数を混ぜない）
     .sort(KRank.compareEntries);
 }
 

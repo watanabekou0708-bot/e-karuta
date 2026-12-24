@@ -73,7 +73,7 @@ const settings = {
   // 大会モードの待機画面の前に「ヘッドフォン確認（3けたの番号）」をするか
   headphoneCheckEnabled: false,
   // 大会モードに入るのに3けたの入場番号が必要か。番号は game-room.js が自動で作る（空なら次に使うときに作る）
-  entryCodeEnabled: true,
+  entryCodeEnabled: false,
   entryCode: '',
   // 仕掛け（回転／下半分2倍）を出すか。切り替えは次の試合から効く
   gimmickRotateEnabled: false,
