@@ -70,14 +70,14 @@
 
   <div class="admin-card" id="gimmickCard">
     <h2 class="admin-h2">🎲 大会モードの仕掛け（盛り上げる演出）</h2>
-    <p class="ov-sub">大会モードだけで起こります（練習モードでは起こりません）。1試合に1回（50%）・2回（35%）・3回（15%）起こります。種類は回ごとに半々で選び、同時には起こりません。「回転」は2回目以降の読み、「下半分2倍」は4回目以降の読みで起こります（ダミー読みも1回に数えます）。「下半分2倍」は、読み始める時点で順位が下半分の人の、速度・精度・距離の点が2倍になります。両方OFFにすると何も起こりません。切り替えは次の試合から効きます。サーバーを再起動すると両方「出す」に戻ります。</p>
+    <p class="ov-sub">大会モードだけで起こります（練習モードでは起こりません）。1試合に1回（50%）・2回（35%）・3回（15%）起こります。種類は回ごとに半々で選び、同時には起こりません。「回転」は2回目以降の読み、「下半分2倍」は4回目以降の読みで起こります（ダミー読みも1回に数えます）。「下半分2倍」は、読み始める時点で順位が下半分の人の、速度・精度・距離の点が2倍になります。両方OFFにすると何も起こりません。切り替えは次の試合から効きます。はじめの設定は両方「出さない」で、サーバーを再起動すると戻ります。</p>
     <button id="gimmickRotateBtn" class="btn btn-blue" type="button" disabled onclick="toggleGimmick('rotate')">読み込み中…</button>
     <button id="gimmickUnderdogBtn" class="btn btn-blue" type="button" disabled onclick="toggleGimmick('underdog')">読み込み中…</button>
   </div>
 
   <div class="admin-card" id="headphoneCard">
     <h2 class="admin-h2">🎧 ヘッドフォン確認</h2>
-    <p class="ov-sub">参加者が大会モードを選ぶと、音声で流れる3けたの番号を入力してから待機画面に進みます。音声が出せないときは「確認しない」にしてください（サーバーを再起動すると「確認する」に戻ります）。</p>
+    <p class="ov-sub">参加者が大会モードを選ぶと、音声で流れる3けたの番号を入力してから待機画面に進みます。音声が出せないときは「確認しない」にしてください（はじめの設定は「確認しない」。サーバーを再起動すると戻ります）。</p>
     <button id="headphoneToggleBtn" class="btn btn-blue" type="button" disabled onclick="toggleHeadphoneCheck()">読み込み中…</button>
   </div>
 

@@ -268,8 +268,8 @@ const READ_PREP_WAIT_MS  = +process.env.KARUTA_READ_PREP_MS || 8 * 1000;    // �
 const READ_PREP_RETRY_MS = +process.env.KARUTA_READ_RETRY_MS || 5 * 1000;   // 読める札が1枚も無いとき、やり直すまでの時間
 
 const MEMO_SECONDS    = +process.env.KARUTA_MEMO_SECONDS || 60;   // 環境変数はテスト用   // 盤面整理タイム（暗記ではなく、取りやすい配置に並べ替える時間）
-// 敗者復活戦（大会モードの敗者復活戦・旧敗者復活モード）の盤面整理は30秒。それ以外は MEMO_SECONDS。
-const REVIVAL_MEMO_SECONDS = 30;
+// 敗者復活戦（大会モードの敗者復活戦・旧敗者復活モード）の盤面整理は1分（60秒）。それ以外は MEMO_SECONDS。
+const REVIVAL_MEMO_SECONDS = 60;
 function memoSeconds() {
   return ((gs.event && gs.event.active && gs.event.stage === 'revival') || gs.isRevival) ? REVIVAL_MEMO_SECONDS : MEMO_SECONDS;
 }
@@ -1820,36 +1820,66 @@ function doStartPlaying() {
 // ── 試合開始時の待ち合わせ ─────────────────────────────────────
 // 暗記(盤面整理)が終わっても、すぐには読み上げない。札を取る側の人間が全員、仮想マウスカーソル
 // （Pointer Lock。使えない端末は通常カーソル）に移ったことを確認してから最初の読み上げを始める。
-// 誰かが操作しなくても止まらないよう、READY_TIMEOUT_MS で打ち切って開始する。
+// 大会モード：時間切れでは始めない。全員がクリックした後、ホストが「ゲーム開始」を押して始める。
+// 練習モードなど：全員がそろうか、READY_TIMEOUT_MS で打ち切って自動で始める。
 const READY_TIMEOUT_MS = +process.env.KARUTA_READY_TIMEOUT_MS || 30 * 1000;   // 環境変数はテスト用
-gs.ready = { active: false, need: new Set(), done: new Set(), timer: null, deadline: 0 };
+gs.ready = { active: false, manual: false, need: new Set(), done: new Set(), timer: null, deadline: 0 };
 
+// 今、札を取る側で接続している人
+function readyCandidateIds() {
+  return Object.keys(gs.players).filter(id => !gs.players[id].isBot && gs.players[id].joined && canParticipate(id));
+}
+// 準備完了を待つ相手。大会モードは毎回数え直す（切断した人は外れ、復帰した人はまた数える）
+function readyNeedIds() {
+  return gs.ready.manual ? readyCandidateIds() : [...gs.ready.need];
+}
 function readyProgress() {
-  return { total: gs.ready.need.size, ready: gs.ready.done.size, deadline: gs.ready.deadline, active: gs.ready.active };
+  const need = readyNeedIds();
+  return {
+    total:    need.length,
+    ready:    need.filter(id => gs.ready.done.has(id)).length,
+    pending:  need.filter(id => !gs.ready.done.has(id)).map(id => gs.players[id] && gs.players[id].name).filter(Boolean),
+    deadline: gs.ready.deadline, active: gs.ready.active, manual: gs.ready.manual,
+  };
+}
+// 人数が変わったとき（切断・復帰）に、全員の画面の表示を更新する
+function notifyReadyProgress() {
+  if (gs.ready.active) io.emit('ready_progress', readyProgress());
 }
 function beginReadyBarrier() {
   if (gs.ready.timer) clearTimeout(gs.ready.timer);
-  const need = Object.keys(gs.players).filter(id => !gs.players[id].isBot && gs.players[id].joined && canParticipate(id));
-  gs.ready = { active: true, need: new Set(need), done: new Set(), timer: null, deadline: Date.now() + READY_TIMEOUT_MS };
-  logEvent('ready_wait', { need: need.map(id => ({ id, name: gs.players[id].name })) });
-  if (!need.length) { releaseReadyBarrier('no_players'); return; }
-  gs.ready.timer = setTimeout(() => releaseReadyBarrier('timeout'), READY_TIMEOUT_MS);
+  const manual = !!gs.event.active;
+  const need = readyCandidateIds();
+  gs.ready = { active: true, manual, need: new Set(need), done: new Set(), timer: null, deadline: manual ? 0 : Date.now() + READY_TIMEOUT_MS };
+  logEvent('ready_wait', { manual, need: need.map(id => ({ id, name: gs.players[id].name })) });
+  if (!manual) {
+    if (!need.length) { releaseReadyBarrier('no_players'); return; }
+    gs.ready.timer = setTimeout(() => releaseReadyBarrier('timeout'), READY_TIMEOUT_MS);
+  }
   io.emit('ready_wait', readyProgress());
 }
 function releaseReadyBarrier(reason) {
   if (!gs.ready.active) return;
   if (gs.ready.timer) { clearTimeout(gs.ready.timer); gs.ready.timer = null; }
+  const notReady = readyNeedIds().filter(id => !gs.ready.done.has(id)).map(id => gs.players[id] && gs.players[id].name);
   gs.ready.active = false;
-  const notReady = [...gs.ready.need].filter(id => !gs.ready.done.has(id)).map(id => gs.players[id] && gs.players[id].name);
   logEvent('ready_release', { reason, notReady });
   io.emit('ready_release', { reason });
 }
 function markReady(id) {
-  if (!gs.ready.active || !gs.ready.need.has(id) || gs.ready.done.has(id)) return;
+  if (!gs.ready.active || gs.ready.done.has(id) || !readyNeedIds().includes(id)) return;
   gs.ready.done.add(id);
-  logEvent('ready', { id, name: gs.players[id] && gs.players[id].name, doneCount: gs.ready.done.size, total: gs.ready.need.size });
-  if (gs.ready.done.size >= gs.ready.need.size) releaseReadyBarrier('all_ready');
-  else io.emit('ready_progress', readyProgress());
+  const p = readyProgress();
+  logEvent('ready', { id, name: gs.players[id] && gs.players[id].name, doneCount: p.ready, total: p.total });
+  if (!gs.ready.manual && p.ready >= p.total) releaseReadyBarrier('all_ready');
+  else io.emit('ready_progress', p);
+}
+// 大会モード：ホストの「ゲーム開始」。全員の準備完了がそろっているときだけ始める
+function startByHost(id) {
+  if (!gs.ready.active || !gs.ready.manual || id !== gs.hostId) return;
+  const p = readyProgress();
+  if (p.ready < p.total) { notifyReadyProgress(); return; }
+  releaseReadyBarrier('host_start');
 }
 
 // 全タイマーをまとめてクリアするユーティリティ
@@ -1866,6 +1896,7 @@ function clearAllTimers() {
   readStalled = false;
   gs.openGrabWindowCardIds.clear();
   if (gs.ready.timer) { clearTimeout(gs.ready.timer); gs.ready.timer = null; }
+  if (gs.ready.active) io.emit('ready_cancel');   // 待ち合わせの途中で中止：開始の案内を消す
   gs.ready.active = false;
   gs.grabCandidates = [];
   gs.pendingWinner = null;
@@ -2018,6 +2049,8 @@ function sendInitTo(socket, eventName = 'init') {
     eventGamesPlayed:    gs.event.gamesPlayed,
     pause:               pauseSnapshot(),
   });
+  // 開始の待ち合わせ中に接続・再接続した人（読み込み直したホストを含む）にも、状況を届ける
+  if (gs.ready.active) socket.emit('ready_wait', readyProgress());
   // 大会モードのラウンド間（ホームで次のアクションを待っている状態）に接続・再接続した人にも、
   // ホームの表示に必要な最新情報を届ける（直近の結果そのものは lastResult 経由）。
   if (gs.event.active && gs.phase === 'round_finished') {
@@ -2159,6 +2192,7 @@ function connect(socket, { player = null } = {}) {
       // 復帰できた場合、大会モードの参加者状態が変わっているので、この接続にだけ最新状態を
       // 送り直す（観戦者扱いのままにならないようにする）。
       if (reclaimed) sendInitTo(socket);
+      notifyReadyProgress();
     }
   });
 
@@ -2175,6 +2209,7 @@ function connect(socket, { player = null } = {}) {
     logEvent('join', { id: socket.id, name: gs.players[socket.id].name, reclaimed: true, viaToken: true });
     io.emit('players_updated', gs.players);
     sendInitTo(socket);
+    notifyReadyProgress();
     ack({ success: true });
   });
 
@@ -2443,6 +2478,7 @@ function connect(socket, { player = null } = {}) {
 
   // 仮想カーソルに移った（Pointer Lock 成立、または使えず通常カーソルで遊ぶ）ことの通知
   socket.on('cursor_ready', () => markReady(socket.id));
+  socket.on('ready_start', () => startByHost(socket.id));
 
   socket.on('flying', () => {
     if (!canParticipate(socket.id)) return;
@@ -3159,10 +3195,12 @@ function connect(socket, { player = null } = {}) {
     gs.projectorIds.delete(socket.id);
     if (botMetrics.delete(socket.id)) botMetricsDirty = true;
     logEvent('leave', { id: socket.id, name: gs.players[socket.id] && gs.players[socket.id].name });
-    if (gs.ready.active) {
+    // 開始の待ち合わせ中の切断：自動開始の場合は対象から外す（大会モードは下で人数を数え直して知らせる）
+    if (gs.ready.active && !gs.ready.manual) {
       gs.ready.need.delete(socket.id);
       if (gs.ready.done.size >= gs.ready.need.size) setTimeout(() => releaseReadyBarrier('all_ready'), 0);
     }
+    gs.ready.done.delete(socket.id);
     const wasHost = socket.id === gs.hostId;
     // 大会モード進行中、今の大会に関わりがある人（今の試合の参加者・本戦待機中・敗者復活戦待機中）
     // は完全には削除せず、未接続のまま残す（得点を保持する）。同じ名前で再接続してきたとき、
@@ -3176,6 +3214,7 @@ function connect(socket, { player = null } = {}) {
       delete gs.players[socket.id];
     }
     io.emit('player_left', { id: socket.id, players: gs.players });
+    notifyReadyProgress();
 
     if (wasHost) {
       // 進行役が抜けたら、?host接続がいればそこへ引き継ぐ。

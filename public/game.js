@@ -1913,6 +1913,7 @@ function ensureCardLayout(cardOrder) {
 }
 
 function openArrangeScreen(cardOrder, cards, endsAt, players, round, layout) {
+  resetReadyState();
   setGrabLocked(false);
   myClickedThisRead = false;
   if (round) currentRound = round;
@@ -2573,17 +2574,43 @@ function refreshDebugButtons() {
 // ── 試合開始の待ち合わせ ───────────────────────────────────────
 // 札を取る側の全員が仮想カーソル（Pointer Lock。使えない端末は通常カーソル）に移るまで、
 // サーバーは最初の読み上げを始めない。待っている間は、準備の状況を表示する。
-let readyState = { active: false, total: 0, ready: 0, deadline: 0 };
+const NO_READY_WAIT = { active: false, manual: false, total: 0, ready: 0, deadline: 0, pending: [] };
+let readyState = { ...NO_READY_WAIT };
 let readyTick = null;
 
 function startStatusHtml() {
   if (!readyState.active) return '';
   const left = Math.max(0, readyState.total - readyState.ready);
-  const sec = Math.max(0, Math.ceil((readyState.deadline - Date.now()) / 1000));
-  return `<div class="start-status">準備ができた人 ${readyState.ready} / ${readyState.total} 人（あと ${left} 人・最大 あと${sec}秒で開始）</div>
+  // 大会モードはホストが開始する。それ以外は残り秒数が過ぎると自動で始まる
+  const how = readyState.manual
+    ? `あと ${left} 人・全員そろったらホストが開始します`
+    : `あと ${left} 人・最大 あと${Math.max(0, Math.ceil((readyState.deadline - Date.now()) / 1000))}秒で開始`;
+  return `<div class="start-status">準備ができた人 ${readyState.ready} / ${readyState.total} 人（${how}）</div>
     <div class="start-note">距離・精度は、画面の札＝実物の取り札（横${CARD_REAL_W_MM}mm）の縮尺でmmに換算します。</div>`;
 }
+// 大会モードのホスト用：準備完了の人数・まだの人の名前・開始ボタン
+function renderHostStart() {
+  const box = $('hostStart');
+  if (!box) return;
+  const show = readyState.active && readyState.manual && myIsHost;
+  box.classList.toggle('hidden', !show);
+  if (!show) return;
+  const { ready, total, pending } = readyState;
+  $('hostStartCount').textContent = `準備完了 ${ready} / ${total} 人`;
+  $('hostStartBar').max = total || 1;
+  $('hostStartBar').value = total ? ready : 1;
+  $('hostStartPending').textContent = pending.length ? `まだの人：${pending.join('、')}` : '全員の準備ができました';
+  $('hostStartBtn').disabled = ready < total;
+}
+function startByHost() { socket.emit('ready_start'); }
+// 待ち合わせの表示を消す（試合の中止・次の試合の盤面整理・再接続のとき）
+function resetReadyState() {
+  readyState = { ...NO_READY_WAIT };
+  if (readyTick) { clearInterval(readyTick); readyTick = null; }
+  renderStartExtras();
+}
 function renderStartExtras() {
+  renderHostStart();
   document.querySelectorAll('.start-extra').forEach(el => { el.innerHTML = startStatusHtml(); });
   const rw = $('readyWait');
   if (rw) rw.classList.toggle('hidden', !(readyState.active && KCursor.state.enabled && (KCursor.state.locked || KCursor.state.fallback)));
@@ -2593,14 +2620,15 @@ function reportReadyIfPossible() {
   renderStartExtras();
 }
 socket.on('ready_wait', d => {
-  readyState = { active: d.active, total: d.total, ready: d.ready, deadline: d.deadline };
+  readyState = { ...NO_READY_WAIT, ...d };
   refreshReadBtn();
   if (readyTick) clearInterval(readyTick);
   readyTick = setInterval(renderStartExtras, 500);
   renderStartExtras();
   KCursor.notifyReady();   // すでに仮想カーソルに移っていれば、すぐ準備完了を伝える
 });
-socket.on('ready_progress', d => { readyState.total = d.total; readyState.ready = d.ready; renderStartExtras(); });
+socket.on('ready_progress', d => { readyState = { ...readyState, ...d }; refreshReadBtn(); renderStartExtras(); });
+socket.on('ready_cancel', () => resetReadyState());
 socket.on('ready_release', () => {
   readyState.active = false;
   if (readyTick) { clearInterval(readyTick); readyTick = null; }
@@ -2854,6 +2882,7 @@ socket.on('init', data => {
   // 通信が切れて再接続すると、サーバーでは新しい「未参加」の接続になる（画面は参加済みのまま）。
   // そのままだと「大会モードを開始」などの操作がサーバーに無視されるので、同じ内容で参加し直す。
   initCount++;
+  resetReadyState();   // 待ち合わせ中なら、この直後に ready_wait が届き直す
   if (initCount > 1 && nameEntered && lastJoinPayload) {
     socket.emit('set_name', lastJoinPayload);
     KEntry.resend();
@@ -2963,6 +2992,7 @@ socket.on('host_changed', ({ hostId }) => {
   liveHostId = hostId;
   myIsHost   = (hostId === myId);
   updateLobbyUI();
+  renderStartExtras();
   if (gameStarted) { updateReadBtnAvailability(); }
   updateHostNotice();
 });

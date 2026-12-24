@@ -1131,6 +1131,13 @@ body.in-game .lock-prompt-box small { color: #7a6444; }
 
 /* 試合開始の待ち合わせ画面 */
 .lock-prompt.ready-wait { pointer-events: none; cursor: default; }
+/* 大会モードのホスト：準備完了の人数・未完了の人・開始ボタン */
+.lock-prompt.host-start { cursor: default; }
+.host-start .lock-prompt-box { min-width: 440px; }
+.host-start progress { width: 100%; height: 14px; margin-top: .6rem; accent-color: #2e8b57; }
+.host-start small { max-height: 9em; overflow-y: auto; line-height: 1.7; }
+.host-start .btn { margin-top: .9rem; font-size: 1.2rem; }
+.host-start .btn:disabled { opacity: .45; cursor: not-allowed; }
 .lock-prompt-box { max-width: 560px; }
 .start-extra { margin-top: .9rem; font-size: .95rem; font-weight: 400; text-align: left; }
 .hc-box { background: rgba(255, 255, 255, .06); border: 1px solid var(--border); border-radius: 10px; padding: .6rem .8rem; line-height: 1.7; }

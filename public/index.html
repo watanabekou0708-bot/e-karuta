@@ -328,6 +328,16 @@
           <div class="start-extra"></div></div>
       </div>
 
+      <!-- 大会モードの開始前：ホストは準備完了の人数を確認して「ゲーム開始」を押す -->
+      <div id="hostStart" class="lock-prompt host-start hidden">
+        <div class="lock-prompt-box">
+          <div id="hostStartCount" aria-live="polite"></div>
+          <progress id="hostStartBar" value="0" max="1" aria-label="準備完了の人数"></progress>
+          <small id="hostStartPending"></small>
+          <button id="hostStartBtn" class="btn btn-green" type="button" onclick="startByHost()" disabled>▶ ゲーム開始</button>
+        </div>
+      </div>
+
       <!-- 流れるコメント（観戦者と競技者の画面。表示の処理は comments.js） -->
       <div id="commentLayer" class="spec-comments-layer"></div>
 
